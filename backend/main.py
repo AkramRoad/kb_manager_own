@@ -1,4 +1,4 @@
-# TODO: Init Azure/Confluence when app starts not in endpoints
+# TODO: HTTPException instead of own
 import os
 from dotenv import load_dotenv
 
@@ -36,6 +36,8 @@ def startup_event():
     azure_client = AzureVectorStoreManager()
     confluence_catalog_builder = ConfluenceCatalog()
 
+PAGE_LIMIT = 100
+
 @app.post("/v1/pages/sync-now")
 def ingest_confluence_pages_endpoint(request: SyncNowRequest) -> dict[str, Any]:
     # TODO: Add here actual Auth Logic, own db with the credentials
@@ -43,8 +45,8 @@ def ingest_confluence_pages_endpoint(request: SyncNowRequest) -> dict[str, Any]:
         if not validate_user_vector_store_access(request.user_id, request.vector_store_id):
             return {
                 "status": "error", 
-                "data": {}, "message": 
-                "User does not have the correct credentials to perform this action."
+                "data": {}, 
+                "message": "User does not have the correct credentials to perform this action."
                 }
     except Exception as e:
         logger.error("Failed to validate user access", exc_info=True)
@@ -53,6 +55,17 @@ def ingest_confluence_pages_endpoint(request: SyncNowRequest) -> dict[str, Any]:
             "data": {}, 
             "message": f"Failed to validate user access: {str(e)}"
             }
+    
+    if len(request.page_ids) > PAGE_LIMIT:
+        logger.warning(
+            f"User '{request.user_id}' tried to sync {len(request.page_ids)} pages, "
+            f"which exceeds the limit of {PAGE_LIMIT}."
+        )
+        return {
+            "status": "error",
+            "data": {},
+            "message": f"Cannot sync. The total number of pages ({len(request.page_ids)}) exceeds the limit of {PAGE_LIMIT}."
+        }
     
     try:
         result = ingest_confluence_pages(
